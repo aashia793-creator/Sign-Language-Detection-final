@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignFlow AI — Sign Language Detection &amp; Sentence Prediction Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">🤟</div>
+      <div>
+        <h1>SignFlow <span>AI</span></h1>
+        <p class="subtitle">Real-Time Sign Language Detection &amp; Sentence Prediction</p>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="studio">Live Studio</button>
+      <button class="tab-btn" data-tab="trainer">Train Custom Signs</button>
+      <button class="tab-btn" data-tab="dictionary">Sign Guide</button>
+    </nav>
+
+    <div class="status-cluster">
+      <div class="mode-switch" title="Detection Mode">
+        <button class="mode-btn active" data-mode="words">Word Signs</button>
+        <button class="mode-btn" data-mode="letters">Fingerspell (A–Z)</button>
+        <button class="mode-btn" data-mode="custom">Custom ML</button>
+      </div>
+      <div class="status-pill" id="connectionBadge">
+        <span class="dot"></span>
+        <span id="connectionText">Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: LIVE STUDIO -->
+    <section id="tab-studio" class="tab-panel active">
+      <div class="studio-grid">
+        <!-- LEFT: VISION FEED -->
+        <div class="card vision-card">
+          <div class="card-header">
+            <div class="card-title">
+              <span class="badge-live" id="liveIndicator">IDLE</span>
+              <h2>Hand Vision &amp; Gesture Tracker</h2>
+            </div>
+            <div class="vision-controls">
+              <button class="btn btn-primary" id="btnStartLocal">▶ Start Webcam</button>
+              <button class="btn btn-secondary" id="btnStartBrowser" title="Use Browser Camera">🌐 Browser Cam</button>
+              <button class="btn btn-danger hidden" id="btnStopCam">■ Stop</button>
+              <label class="btn btn-ghost" title="Test with an image">
+                📷 Upload Image
+                <input type="file" id="imageUploadInput" accept="image/*" hidden />
+              </label>
+            </div>
+          </div>
+
+          <div class="viewport-wrap">
+            <video id="browserVideo" autoplay playsinline muted class="hidden"></video>
+            <canvas id="captureCanvas" class="hidden"></canvas>
+            <img id="streamFrame" alt="Camera Feed" class="hidden" />
+
+            <div id="placeholderScreen" class="placeholder-screen">
+              <div class="placeholder-icon">🖐️</div>
+              <h3>Camera is Offline</h3>
+              <p>Click <strong>Start Webcam</strong> (or <strong>Browser Cam</strong>) to begin real-time hand landmark tracking, word recognition, and sentence prediction.</p>
+              <p class="hint">You can also upload any hand gesture image or test predictions on the right!</p>
+            </div>
+
+            <!-- HUD OVERLAYS -->
+            <div class="hud-top-left" id="hudDetection">
+              <div class="hud-label-row">
+                <span class="hud-kicker">DETECTED SIGN</span>
+                <span class="hud-source" id="hudSource">—</span>
+              </div>
+              <div class="hud-sign" id="hudSignText">Waiting for hand...</div>
+              <div class="hud-conf-bar">
+                <div class="hud-conf-fill" id="hudConfFill"></div>
+              </div>
+            </div>
+
+            <div class="hud-top-right">
+              <svg class="dwell-ring" viewBox="0 0 64 64">
+                <circle class="ring-bg" cx="32" cy="32" r="26"></circle>
+                <circle class="ring-fg" id="dwellRingFg" cx="32" cy="32" r="26"></circle>
+              </svg>
+              <span class="dwell-label" id="dwellPercent">HOLD</span>
+            </div>
+
+            <div class="hud-bottom">
+              <div class="candidates-strip" id="candidatesStrip"></div>
+              <div class="fps-pill" id="fpsPill">0 FPS</div>
+            </div>
+          </div>
+
+          <div class="vision-footer">
+            <label class="control-slider">
+              <span>Hold-to-Confirm Speed: <strong id="dwellValLabel">0.8s</strong></span>
+              <input type="range" id="dwellSlider" min="0.3" max="1.6" step="0.1" value="0.8" />
+            </label>
+            <label class="toggle-control">
+              <input type="checkbox" id="mirrorToggle" checked />
+              <span>Mirror Video</span>
+            </label>
+            <label class="toggle-control">
+              <input type="checkbox" id="autoSpeakToggle" />
+              <span>Auto-Speak Words</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- RIGHT: WORD & SENTENCE PREDICTION -->
+        <div class="prediction-col">
+          <!-- FINGERSPELLING BUFFER -->
+          <div class="card compact-card" id="spellingCard">
+            <div class="card-header-sm">
+              <h3>🔤 Fingerspelling Buffer &amp; Word Autocomplete</h3>
+              <div class="mini-actions">
+                <button class="btn-xs" id="btnCommitSpelling">Commit Word</button>
+                <button class="btn-xs" id="btnBackspaceLetter">⌫</button>
+              </div>
+            </div>
+            <div class="letter-buffer-box" id="letterBufferBox">
+              <span class="muted-placeholder">Spell letters A–Z to autocomplete words...</span>
+            </div>
+            <div class="chips-row" id="autocompleteChips"></div>
+          </div>
+
+          <!-- DETECTED WORDS / GLOSS STREAM -->
+          <div class="card">
+            <div class="card-header-sm">
+              <h3>🧩 Detected Words (Sign Gloss)</h3>
+              <div class="mini-actions">
+                <button class="btn-xs" id="btnUndoWord">↩ Undo</button>
+                <button class="btn-xs btn-xs-danger" id="btnClearSentence">✕ Clear</button>
+              </div>
+            </div>
+            <div class="tokens-box" id="wordTokensBox">
+              <span class="muted-placeholder">Recognized hand gestures will appear here as words...</span>
+            </div>
+            <div class="next-words-section">
+              <div class="section-caption">
+                <span>✨ Predicted Next Words (Click to add)</span>
+              </div>
+              <div class="chips-row" id="nextWordChips"></div>
+            </div>
+          </div>
+
+          <!-- FINAL NATURAL SENTENCE -->
+          <div class="card sentence-card">
+            <div class="card-header-sm">
+              <h3>💬 Predicted Natural Sentence</h3>
+              <span class="ai-tag">Gloss → English AI</span>
+            </div>
+            <div class="sentence-output" id="finalSentenceBox">
+              <span class="muted-placeholder">Your predicted sentence will appear here...</span>
+            </div>
+            <div class="sentence-actions">
+              <button class="btn btn-primary" id="btnSpeakSentence">🔊 Speak Sentence</button>
+              <button class="btn btn-secondary" id="btnCopySentence">📋 Copy</button>
+              <button class="btn btn-secondary" id="btnSaveHistory">💾 Save &amp; New</button>
+              <button class="btn btn-ghost" id="btnExportTxt">⬇ Export .TXT</button>
+            </div>
+          </div>
+
+          <!-- HISTORY -->
+          <div class="card history-card">
+            <div class="card-header-sm">
+              <h3>📜 Conversation Transcript</h3>
+              <button class="btn-xs" id="btnClearHistory">Clear Log</button>
+            </div>
+            <ul class="history-list" id="historyList">
+              <li class="muted-placeholder">Saved sentences will appear here.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TRAIN CUSTOM SIGNS -->
+    <section id="tab-trainer" class="tab-panel">
+      <div class="trainer-grid">
+        <div class="card">
+          <h2>🎓 Teach SignFlow Your Own Gestures</h2>
+          <p class="desc">
+            Want to add your own ASL/ISL words or personal hand gestures? Start the webcam in Live Studio, enter a word label, hold your gesture, and click <strong>Record 30 Samples</strong>. Once you have at least 2 words, train the Neural ML Classifier in under a second!
+          </p>
+
+          <div class="trainer-form">
+            <div class="input-group">
+              <label for="customLabelInput">Sign Word / Phrase Label</label>
+              <input type="text" id="customLabelInput" placeholder="e.g. COFFEE, EMERGENCY, FRIEND, SCHOOL" />
+            </div>
+            <div class="trainer-buttons">
+              <button class="btn btn-primary" id="btnRecordSamples">⏺ Record 30 Samples</button>
+              <button class="btn btn-emerald" id="btnTrainModel">⚡ Train ML Model</button>
+            </div>
+          </div>
+
+          <div class="record-progress hidden" id="recordProgressWrap">
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" id="recordProgressFill"></div>
+            </div>
+            <span id="recordProgressText">Recording 0 / 30...</span>
+          </div>
+
+          <div class="train-status-box" id="trainStatusBox">
+            <strong>Model Status:</strong> <span id="modelStatusText">Ready to record custom gestures.</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>📦 Recorded Custom Vocabulary</h3>
+          <p class="desc">Each class should have 20–40 samples for best accuracy.</p>
+          <div id="customClassesList" class="custom-classes-list">
+            <p class="muted-placeholder">No custom signs recorded yet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SIGN GUIDE -->
+    <section id="tab-dictionary" class="tab-panel">
+      <div class="card">
+        <h2>📖 Built-in Hand Sign Guide (Zero-Shot Ready)</h2>
+        <p class="desc">These hand gestures work immediately without training. Hold any sign steady for ~0.8 seconds until the green ring locks it into your sentence!</p>
+        <div class="guide-grid" id="signGuideGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
